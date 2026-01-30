@@ -1,0 +1,367 @@
+version: '3.8'
+
+services:
+  # =============================================================================
+  # 400Stream Services - AS/400 to Kafka CDC Platform
+  # =============================================================================
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.api
+    container_name: 400stream-api
+    ports:
+      - "8180:8080"
+    environment:
+      - CONFIG_PATH=/app/config.yaml
+      - DATABASE_DSN=postgres://stream400:stream400@postgres:5432/stream400?sslmode=disable
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - DEBEZIUM_CONNECT_URL=http://kafka-connect:8083
+      - CACHE_DRAGONFLY_URL=dragonfly:6379
+      - ENCRYPTION_KEY=0123456789abcdef0123456789abcdef
+      - CONNECTOR_BASE_URL=http://connector:8082
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  connector:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.connector
+    container_name: 400stream-connector
+    ports:
+      - "8182:8082"
+    environment:
+      - DATABASE_DSN=jdbc:postgresql://postgres:5432/stream400?user=stream400&password=stream400
+      - ENCRYPTION_KEY=0123456789abcdef0123456789abcdef
+      - CONNECTOR_PORT=8082
+      - JAVA_OPTS=-Xmx512m -Xms256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  web:
+    build:
+      context: ./web
+      dockerfile: ../deploy/docker/Dockerfile.web
+    container_name: 400stream-web
+    ports:
+      - "3100:3000"
+    environment:
+      - PUBLIC_API_URL=http://api:8080
+    depends_on:
+      - api
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+
+  # =============================================================================
+  # Infrastructure Services
+  # =============================================================================
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: 400stream-postgres
+    ports:
+      - "5532:5432"
+    environment:
+      - POSTGRES_USER=stream400
+      - POSTGRES_PASSWORD=stream400
+      - POSTGRES_DB=stream400
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stream400"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =============================================================================
+  # Kafka Services (Debezium CDC - Source Only)
+  # =============================================================================
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: 400stream-zookeeper
+    ports:
+      - "2281:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper-data:/var/lib/zookeeper/data
+      - zookeeper-log:/var/lib/zookeeper/log
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    profiles:
+      - kafka
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: 400stream-kafka
+    ports:
+      - "9192:9092"
+      - "29192:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9192
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      # Throughput tuning for single-node
+      KAFKA_NUM_NETWORK_THREADS: 4
+      KAFKA_NUM_IO_THREADS: 8
+      KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: 50000
+      KAFKA_SOCKET_SEND_BUFFER_BYTES: 1048576
+      KAFKA_SOCKET_RECEIVE_BUFFER_BYTES: 1048576
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    depends_on:
+      zookeeper:
+        condition: service_started
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:29092 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    profiles:
+      - kafka
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.5.0
+    container_name: 400stream-schema-registry
+    ports:
+      - "8181:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:29092
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+    depends_on:
+      - kafka
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    profiles:
+      - kafka
+
+  kafka-connect:
+    image: debezium/connect:3.0.0.Final
+    container_name: 400stream-kafka-connect
+    ports:
+      - "8183:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+      GROUP_ID: 400stream-connect
+      CONFIG_STORAGE_TOPIC: 400stream-connect-configs
+      OFFSET_STORAGE_TOPIC: 400stream-connect-offsets
+      STATUS_STORAGE_TOPIC: 400stream-connect-status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_FLUSH_INTERVAL_MS: 2000
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_PLUGIN_PATH: /kafka/connect,/kafka/connect/plugins
+      # Producer tuning: source connectors write to Kafka faster
+      CONNECT_PRODUCER_LINGER_MS: 5
+      CONNECT_PRODUCER_BATCH_SIZE: 131072
+      CONNECT_PRODUCER_BUFFER_MEMORY: 67108864
+      CONNECT_PRODUCER_COMPRESSION_TYPE: lz4
+      # Consumer tuning
+      CONNECT_CONSUMER_MAX_POLL_RECORDS: 10000
+      CONNECT_CONSUMER_FETCH_MIN_BYTES: 65536
+      CONNECT_CONSUMER_FETCH_MAX_WAIT_MS: 100
+    volumes:
+      - ./deploy/kafka-connect/plugins:/kafka/connect/plugins
+    depends_on:
+      kafka:
+        condition: service_started
+      schema-registry:
+        condition: service_started
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/connectors"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    profiles:
+      - kafka
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: 400stream-kafka-ui
+    ports:
+      - "8184:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: 400stream
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://schema-registry:8081
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: debezium
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://kafka-connect:8083
+    depends_on:
+      - kafka
+      - schema-registry
+      - kafka-connect
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    profiles:
+      - kafka
+
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    container_name: 400stream-dragonfly
+    command: ["--force_epoll"]
+    ports:
+      - "6479:6379"
+    volumes:
+      - dragonfly-data:/data
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    ulimits:
+      memlock: -1
+
+  # =============================================================================
+  # Monitoring Services (Optional)
+  # =============================================================================
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: 400stream-prometheus
+    ports:
+      - "9190:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    profiles:
+      - monitoring
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:latest
+    container_name: 400stream-victoriametrics
+    ports:
+      - "8528:8428"
+    command:
+      - "--storageDataPath=/storage"
+      - "--httpListenAddr=:8428"
+      - "--retentionPeriod=30d"
+    volumes:
+      - victoriametrics-data:/storage
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    profiles:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: 400stream-grafana
+    ports:
+      - "3101:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on:
+      - victoriametrics
+      - prometheus
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    profiles:
+      - monitoring
+
+  # =============================================================================
+  # Reverse Proxy (Optional for Production)
+  # =============================================================================
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: 400stream-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - 400stream-network
+    restart: unless-stopped
+    profiles:
+      - production
+
+# =============================================================================
+# Networks
+# =============================================================================
+
+networks:
+  400stream-network:
+    driver: bridge
+
+# =============================================================================
+# Volumes
+# =============================================================================
+
+volumes:
+  postgres-data:
+  dragonfly-data:
+  prometheus-data:
+  victoriametrics-data:
+  grafana-data:
+  caddy-data:
+  caddy-config:
+  zookeeper-data:
+  zookeeper-log:
+  kafka-data:

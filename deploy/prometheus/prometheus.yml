@@ -1,0 +1,46 @@
+# Prometheus configuration for 400Stream
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: '400stream'
+    environment: 'production'
+
+# Scrape configurations
+scrape_configs:
+  # 400Stream API metrics
+  - job_name: '400stream-api'
+    static_configs:
+      - targets: ['api:8080']
+        labels:
+          service: 'api'
+          component: '400stream'
+
+  # JT400 Connector metrics (if exposed)
+  - job_name: '400stream-connector'
+    static_configs:
+      - targets: ['connector:8082']
+        labels:
+          service: 'connector'
+          component: '400stream'
+
+  # PostgreSQL exporter (optional)
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+        labels:
+          service: 'postgres'
+          component: 'infrastructure'
+
+  # Kafka exporter (optional)
+  - job_name: 'kafka'
+    static_configs:
+      - targets: ['kafka-exporter:9308']
+        labels:
+          service: 'kafka'
+          component: 'infrastructure'
+
+# Remote write to VictoriaMetrics
+remote_write:
+  - url: http://victoriametrics:8428/api/v1/write

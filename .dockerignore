@@ -1,0 +1,82 @@
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Documentation
+*.md
+docs/
+CLAUDE.md
+TESTING.md
+TEST_SETUP_COMPLETE.md
+DOCKER_PRODUCTION.md
+
+# Build artifacts
+bin/
+build/
+dist/
+target/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test files
+*_test.go
+**/*_test.go
+**/testdata/
+coverage.out
+coverage.html
+
+# Development
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Environment and config (should use volumes)
+.env
+.env.*
+config.yaml
+config.prod.yaml
+*.log
+
+# Dependencies (will be downloaded in container)
+node_modules/
+vendor/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Backups
+backups/
+volume-backups/
+*.sql.gz
+*.tar.gz
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+.travis.yml
+
+# Docker
+docker-compose*.yml
+Dockerfile*
+.dockerignore
+
+# Logs
+logs/
+*.log
+
+# Data directories
+data/
+postgres-data/
+kafka-data/
+
+# Other
+LICENSE
+CHANGELOG.md

@@ -1,0 +1,12 @@
+# Grafana dashboard provisioning
+apiVersion: 1
+
+providers:
+  - name: 'DataSync'
+    orgId: 1
+    folder: 'DataSync'
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

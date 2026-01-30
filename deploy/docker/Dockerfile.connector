@@ -1,0 +1,41 @@
+# Build stage
+FROM maven:3.9-eclipse-temurin-17 AS builder
+
+WORKDIR /app
+
+# Copy Maven files first (better layer caching)
+COPY jt400-connector/pom.xml ./pom.xml
+
+# Download dependencies (cached layer)
+RUN mvn dependency:go-offline -B
+
+# Copy source code
+COPY jt400-connector/src ./src
+
+# Build the application with optimizations
+RUN mvn package -DskipTests -B && \
+    mvn dependency:copy-dependencies -DoutputDirectory=target/lib
+
+# Final stage - use distroless Java image for minimal attack surface
+FROM gcr.io/distroless/java17-debian12:nonroot
+
+WORKDIR /app
+
+# Copy JAR and dependencies from builder
+COPY --from=builder --chown=nonroot:nonroot /app/target/jt400-connector-1.0.0.jar /app/connector.jar
+COPY --from=builder --chown=nonroot:nonroot /app/target/lib /app/lib
+
+# Use nonroot user (UID 65532)
+USER nonroot:nonroot
+
+# Expose port
+EXPOSE 8082
+
+# Health check (must be handled by orchestrator with distroless)
+# Distroless images don't include wget or curl
+
+# Set Java options via environment variable
+ENV JAVA_OPTS="-Xmx768m -Xms256m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+
+# Run with optimized JVM settings
+ENTRYPOINT ["java", "-jar", "/app/connector.jar"]

@@ -1,0 +1,52 @@
+# Caddyfile for DataSync
+# Production reverse proxy configuration
+
+{
+	# Global options
+	admin off
+	auto_https off
+}
+
+:80 {
+	# API endpoints
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	# Health check endpoint
+	handle /health {
+		reverse_proxy api:8080
+	}
+
+	# WebSocket support for real-time updates
+	handle /ws/* {
+		reverse_proxy api:8080
+	}
+
+	# Frontend
+	handle {
+		reverse_proxy web:3000
+	}
+
+	# Logging
+	log {
+		output stdout
+		format json
+	}
+}
+
+# HTTPS configuration (uncomment for production with domain)
+# datasync.example.com {
+#     # API
+#     handle /api/* {
+#         reverse_proxy api:8080
+#     }
+#
+#     # Frontend
+#     handle {
+#         reverse_proxy web:3000
+#     }
+#
+#     # Enable HSTS
+#     header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+# }

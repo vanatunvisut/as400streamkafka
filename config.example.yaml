@@ -1,0 +1,189 @@
+# 400Stream Configuration
+
+# Server settings
+server:
+  host: "0.0.0.0"
+  port: 8080
+  read_timeout: 30s
+  write_timeout: 30s
+  idle_timeout: 60s
+
+# Database settings
+database:
+  # Driver: "postgres" or "sqlite"
+  driver: "postgres"
+
+  # PostgreSQL DSN
+  dsn: "postgres://stream400:stream400@localhost:5532/stream400?sslmode=disable"
+
+  # SQLite path (used if driver is "sqlite")
+  sqlite_path: "./data/400stream.db"
+
+  # Connection pool
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: 5m
+
+# Kafka settings (for Debezium CDC)
+kafka:
+  bootstrap_servers:
+    - "kafka:29092"  # Use kafka:29092 for Docker, localhost:9192 for local dev
+  # Cluster URLs (for HA)
+  # bootstrap_servers:
+  #   - "kafka1:29092"
+  #   - "kafka2:29092"
+  #   - "kafka3:29092"
+  consumer_group: "400stream-cdc"
+  auto_offset_reset: "earliest"  # earliest or latest
+  max_poll_records: 500
+  session_timeout_ms: 30000
+  heartbeat_ms: 3000
+  client_id: "400stream-api"
+  cdc_topic_prefix: "400stream.cdc."
+
+# Debezium/Kafka Connect settings
+debezium:
+  # Kafka Connect REST API URL
+  connect_url: "http://kafka-connect:8083"  # Use kafka-connect:8083 for Docker, localhost:8183 for local dev
+  # Topic prefix for Debezium topics
+  topic_prefix: "400stream"
+  # Connector name prefix
+  connector_prefix: "400stream-"
+  # Snapshot mode: initial (full snapshot + CDC), schema_only (schema snapshot + CDC), never (CDC only)
+  snapshot_mode: "initial"
+  # Poll interval in milliseconds
+  poll_interval_ms: 1000
+
+# Cache settings
+cache:
+  # Type: "memory" (ristretto) or "dragonfly"
+  type: "memory"
+
+  # Dragonfly/Redis URL (if type is "dragonfly")
+  dragonfly_url: "localhost:6479"
+
+  # Memory cache settings
+  memory:
+    max_size: 100000000  # 100MB
+    num_counters: 1000000
+
+# Logging settings
+log:
+  # Level: debug, info, warn, error
+  level: "info"
+  # Format: json, console
+  format: "json"
+  # Output: stdout, file
+  output: "stdout"
+  # File path (if output is "file")
+  file_path: "./logs/400stream.log"
+
+# JWT Authentication
+auth:
+  # Secret key for JWT signing (CHANGE THIS IN PRODUCTION!)
+  secret_key: "your-super-secret-key-change-in-production"
+  # Token expiration
+  access_token_expiry: 15m
+  refresh_token_expiry: 7d
+
+# Encryption settings (for storing database credentials)
+encryption:
+  # Key for encrypting sensitive data (CHANGE THIS IN PRODUCTION!)
+  key: "32-byte-encryption-key-here!!"
+
+# CDC Engine settings
+cdc:
+  # Batch size for processing
+  batch_size: 1000
+  # Flush interval
+  flush_interval: 1s
+  # Worker count
+  workers: 4
+  # Retry settings
+  max_retries: 3
+  retry_delay: 5s
+  retry_backoff_multiplier: 2.0  # Exponential backoff multiplier
+  # Health monitoring
+  health_check_interval: 30s
+  metrics_interval: 60s
+  # Dead Letter Queue (DLQ) settings
+  dlq_enabled: true
+  dlq_topic_suffix: ".dlq"
+  dlq_alert_threshold: 100  # Alert when DLQ exceeds this many messages
+
+# Initial Load settings
+initial_load:
+  # JDBC fetch size - rows fetched per database call (higher = faster, more memory)
+  # Recommended: 50000-100000 for good performance
+  batch_size: 50000
+  # Parallel workers per table
+  workers: 2
+  # Chunk size for large tables
+  chunk_size: 100000
+
+# Monitoring settings
+monitoring:
+  # Enable Prometheus metrics endpoint
+  prometheus_enabled: true
+  prometheus_path: "/metrics"
+
+  # Health check endpoint
+  health_path: "/health"
+
+# Alert settings
+alerts:
+  # Lag threshold (milliseconds)
+  lag_threshold_ms: 5000
+  # Error rate threshold (errors per minute)
+  error_rate_threshold: 10
+  # Dashboard URL for alert links (optional)
+  dashboard_url: "http://localhost:3100"
+
+  # Email settings (optional)
+  email:
+    enabled: false
+    smtp_host: "smtp.gmail.com"
+    smtp_port: 587
+    smtp_username: ""  # Set via SMTP_USERNAME env var
+    smtp_password: ""  # Set via SMTP_PASSWORD env var
+    use_tls: true
+    from: "400stream@example.com"
+    to:
+      - "admin@example.com"
+      - "ops@example.com"
+
+  # Slack settings (optional)
+  slack:
+    enabled: false
+    webhook_url: ""  # Set via SLACK_WEBHOOK_URL env var
+    channel: "#400stream-alerts"
+    username: "400Stream Alerts"
+    icon_emoji: ":warning:"
+
+# CORS settings
+cors:
+  # Allowed origins (use specific domains in production)
+  allowed_origins:
+    - "http://localhost:3100"
+    - "http://localhost:5173"
+  # Allow credentials
+  allow_credentials: false
+
+# Rate limiting settings
+rate_limit:
+  # Enable rate limiting
+  enabled: true
+
+  # Authentication endpoints (stricter limits to prevent brute force)
+  auth_max: 5           # Maximum 5 requests
+  auth_expiration: 1m   # Per minute
+
+  # General API endpoints (moderate limits)
+  api_max: 100          # Maximum 100 requests
+  api_expiration: 1m    # Per minute
+
+  # Health check endpoint (0 = no limit)
+  health_check_max: 0
+
+  # Continue processing if IP lookup fails
+  skip_failed_lookup: true

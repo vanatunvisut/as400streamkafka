@@ -1,0 +1,85 @@
+# Binaries
+bin/
+/api
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary
+*.test
+
+# Output of the go coverage tool
+*.out
+coverage.html
+
+# Dependency directories
+vendor/
+
+# IDE
+.idea/
+.vscode/
+.cursor/
+*.swp
+*.swo
+*~
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment files
+.env
+.env.local
+.env.*.local
+*.env
+
+# Config with secrets
+config.yaml
+config.local.yaml
+config.production.yaml
+
+# Logs
+logs/
+*.log
+
+# Temporary files
+tmp/
+temp/
+
+# Local data
+data/
+
+# Reports (generated)
+reports/
+
+# Build artifacts
+dist/
+
+# Java/Maven build artifacts
+jt400-connector/target/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend
+web/node_modules/
+web/.svelte-kit/
+web/build/
+web/.env
+web/.env.*
+
+# Swagger generated
+docs/swagger/
+
+# Air (hot reload)
+tmp/
+
+# Docker
+.docker/

@@ -1,0 +1,10 @@
+# This directory holds additional Kafka Connect plugins (connectors)
+# Place Debezium AS/400 connector JAR files here if needed
+#
+# The Debezium connector for AS/400 (io.debezium.connector.db2as400.As400RpcConnector)
+# is already included in the debezium/connect Docker image.
+#
+# To add custom connectors:
+# 1. Download the connector JAR files
+# 2. Place them in this directory
+# 3. They will be automatically loaded by Kafka Connect on startup

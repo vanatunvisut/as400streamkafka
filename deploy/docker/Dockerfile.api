@@ -1,0 +1,48 @@
+# Build stage
+FROM golang:1.22-alpine AS builder
+
+WORKDIR /app
+
+# Install build dependencies
+RUN apk add --no-cache git ca-certificates tzdata
+
+# Copy go mod files first (better layer caching)
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+
+# Copy source code
+COPY . .
+
+# Build the application with optimizations
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -a -installsuffix cgo \
+    -ldflags="-s -w -extldflags '-static'" \
+    -trimpath \
+    -o /bin/api ./cmd/api
+
+# Final stage - use distroless for minimal attack surface
+FROM gcr.io/distroless/static-debian12:nonroot
+
+WORKDIR /app
+
+# Copy timezone data and CA certificates from builder
+COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+
+# Copy binary from builder
+COPY --from=builder /bin/api /app/api
+
+# Copy migrations (if needed at runtime)
+COPY --from=builder /app/db/migrations /app/db/migrations
+
+# Use nonroot user (UID 65532)
+USER nonroot:nonroot
+
+# Expose port
+EXPOSE 8080
+
+# Health check (using wget from distroless debug variant if needed)
+# Note: distroless doesn't include wget, healthcheck must be handled by orchestrator
+
+# Run
+ENTRYPOINT ["/app/api"]

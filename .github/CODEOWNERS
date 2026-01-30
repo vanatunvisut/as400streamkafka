@@ -1,0 +1,62 @@
+# DataSync Code Owners
+# These owners will be requested for review when someone opens a pull request.
+# Order is important; the last matching pattern takes precedence.
+
+# Default owners for everything in the repo
+* @your-team
+
+# Backend (Go)
+/cmd/ @backend-team
+/internal/ @backend-team
+/pkg/ @backend-team
+*.go @backend-team
+go.mod @backend-team
+go.sum @backend-team
+
+# Frontend (SvelteKit)
+/web/ @frontend-team
+*.svelte @frontend-team
+*.ts @frontend-team
+*.js @frontend-team
+
+# Java JT400 Connector
+/jt400-connector/ @java-team @backend-team
+*.java @java-team
+pom.xml @java-team
+
+# Infrastructure & DevOps
+/deploy/ @devops-team
+/docker-compose*.yml @devops-team
+Dockerfile* @devops-team
+.github/workflows/ @devops-team
+Makefile @devops-team
+
+# Database
+/db/ @database-team @backend-team
+*.sql @database-team
+
+# Configuration
+/config*.yaml @backend-team @devops-team
+/.env* @devops-team
+
+# Monitoring
+/deploy/grafana/ @devops-team @sre-team
+/deploy/prometheus/ @devops-team @sre-team
+
+# Documentation
+*.md @docs-team
+/docs/ @docs-team
+CLAUDE.md @backend-team @docs-team
+
+# Security
+SECURITY.md @security-team
+.github/SECURITY_QUICKREF.md @security-team
+
+# CI/CD
+.github/workflows/ @devops-team
+.github/dependabot.yml @devops-team
+
+# Testing
+*_test.go @backend-team
+*.test.ts @frontend-team
+/internal/testutil/ @backend-team

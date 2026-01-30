@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or Discussion
+    url: https://github.com/your-org/datasync/discussions
+    about: Ask questions or start discussions about DataSync
+  - name: Documentation
+    url: https://github.com/your-org/datasync/tree/main/docs
+    about: Read the documentation for guides and API reference
+  - name: Security Issue
+    url: https://github.com/your-org/datasync/security/advisories/new
+    about: Report security vulnerabilities privately

@@ -1,0 +1,41 @@
+# Build stage
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files first (better layer caching)
+COPY package*.json ./
+
+# Install dependencies with clean cache
+RUN npm ci --prefer-offline --no-audit
+
+# Copy source code
+COPY . .
+
+# Build the application with production optimizations
+ENV NODE_ENV=production
+RUN npm run build && \
+    npm prune --production
+
+# Production stage - use distroless Node.js image
+FROM gcr.io/distroless/nodejs20-debian12:nonroot
+
+WORKDIR /app
+
+# Copy built files and production dependencies
+COPY --from=builder --chown=nonroot:nonroot /app/build ./build
+COPY --from=builder --chown=nonroot:nonroot /app/node_modules ./node_modules
+COPY --from=builder --chown=nonroot:nonroot /app/package*.json ./
+
+# Use nonroot user (UID 65532)
+USER nonroot:nonroot
+
+# Expose port
+EXPOSE 3000
+
+# Set environment
+ENV NODE_ENV=production
+ENV PORT=3000
+
+# Run
+CMD ["build/index.js"]

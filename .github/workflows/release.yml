@@ -1,0 +1,251 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g., v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  # Build release binaries for multiple platforms
+  build-binaries:
+    name: Build ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            runner: ubuntu-latest
+          - os: linux
+            arch: arm64
+            runner: ubuntu-latest
+          - os: darwin
+            arch: amd64
+            runner: macos-13
+          - os: darwin
+            arch: arm64
+            runner: macos-14
+          - os: windows
+            arch: amd64
+            runner: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Build API binary
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: 0
+        run: |
+          VERSION="${{ github.ref_name }}"
+          BUILD_TIME="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          LDFLAGS="-s -w -X main.Version=$VERSION -X main.BuildTime=$BUILD_TIME"
+
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            go build -ldflags="$LDFLAGS" -o bin/datasync-api-${{ matrix.os }}-${{ matrix.arch }}.exe ./cmd/api
+          else
+            go build -ldflags="$LDFLAGS" -o bin/datasync-api-${{ matrix.os }}-${{ matrix.arch }} ./cmd/api
+          fi
+        shell: bash
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.os }}-${{ matrix.arch }}
+          path: bin/*
+          retention-days: 7
+
+  # Build JT400 Connector JAR
+  build-connector:
+    name: Build JT400 Connector
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./jt400-connector
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Build with Maven
+        run: mvn clean package -DskipTests
+
+      - name: Rename JAR with version
+        run: |
+          VERSION="${{ github.ref_name }}"
+          cp target/jt400-connector-*.jar ../bin/jt400-connector-${VERSION}.jar
+        shell: bash
+
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jt400-connector
+          path: bin/jt400-connector-*.jar
+          retention-days: 7
+
+  # Generate changelog
+  changelog:
+    name: Generate Changelog
+    runs-on: ubuntu-latest
+    outputs:
+      changelog: ${{ steps.changelog.outputs.changelog }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          PREVIOUS_TAG=$(git tag --sort=-version:refname | grep -v "${{ github.ref_name }}" | head -n 1)
+
+          if [ -z "$PREVIOUS_TAG" ]; then
+            PREVIOUS_TAG=$(git rev-list --max-parents=0 HEAD)
+          fi
+
+          echo "Generating changelog from $PREVIOUS_TAG to ${{ github.ref_name }}"
+
+          CHANGELOG=$(cat <<EOF
+          ## What's Changed
+
+          ### Features
+          $(git log $PREVIOUS_TAG..${{ github.ref_name }} --pretty=format:"- %s (%h)" --grep="feat:" --grep="feature:" -i | sed 's/^/  /')
+
+          ### Bug Fixes
+          $(git log $PREVIOUS_TAG..${{ github.ref_name }} --pretty=format:"- %s (%h)" --grep="fix:" --grep="bug:" -i | sed 's/^/  /')
+
+          ### Performance
+          $(git log $PREVIOUS_TAG..${{ github.ref_name }} --pretty=format:"- %s (%h)" --grep="perf:" --grep="performance:" -i | sed 's/^/  /')
+
+          ### Documentation
+          $(git log $PREVIOUS_TAG..${{ github.ref_name }} --pretty=format:"- %s (%h)" --grep="docs:" --grep="doc:" -i | sed 's/^/  /')
+
+          ### Other Changes
+          $(git log $PREVIOUS_TAG..${{ github.ref_name }} --pretty=format:"- %s (%h)" --invert-grep --grep="feat:" --grep="feature:" --grep="fix:" --grep="bug:" --grep="perf:" --grep="performance:" --grep="docs:" --grep="doc:" -i | sed 's/^/  /')
+
+          **Full Changelog**: https://github.com/${{ github.repository }}/compare/$PREVIOUS_TAG...${{ github.ref_name }}
+          EOF
+          )
+
+          # Save to file and output
+          echo "$CHANGELOG" > changelog.md
+          echo "changelog<<EOF" >> $GITHUB_OUTPUT
+          echo "$CHANGELOG" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Upload changelog
+        uses: actions/upload-artifact@v4
+        with:
+          name: changelog
+          path: changelog.md
+          retention-days: 7
+
+  # Create GitHub release
+  create-release:
+    name: Create GitHub Release
+    needs: [build-binaries, build-connector, changelog]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Organize release assets
+        run: |
+          mkdir -p release-assets
+
+          # Copy binaries
+          find artifacts/binary-* -type f -exec cp {} release-assets/ \;
+
+          # Copy connector JAR
+          cp artifacts/jt400-connector/*.jar release-assets/
+
+          # Copy deployment manifest if exists
+          if [ -d "artifacts/deployment-manifest" ]; then
+            cp artifacts/deployment-manifest/*.yml release-assets/
+          fi
+
+          # Generate checksums
+          cd release-assets
+          sha256sum * > checksums.txt
+          cd ..
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          body: ${{ needs.changelog.outputs.changelog }}
+          draft: false
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          files: release-assets/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Notify release success
+  notify:
+    name: Notify Release
+    needs: create-release
+    runs-on: ubuntu-latest
+    if: success()
+
+    steps:
+      - name: Create release summary
+        run: |
+          cat >> $GITHUB_STEP_SUMMARY <<EOF
+          ## Release ${{ github.ref_name }} Published Successfully! 🚀
+
+          ### Release Information
+          - **Tag**: ${{ github.ref_name }}
+          - **Commit**: ${{ github.sha }}
+          - **Release URL**: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+
+          ### Docker Images
+          Pull images from GitHub Container Registry:
+          \`\`\`bash
+          docker pull ghcr.io/${{ github.repository }}-api:${{ github.ref_name }}
+          docker pull ghcr.io/${{ github.repository }}-cdc:${{ github.ref_name }}
+          docker pull ghcr.io/${{ github.repository }}-web:${{ github.ref_name }}
+          docker pull ghcr.io/${{ github.repository }}-connector:${{ github.ref_name }}
+          \`\`\`
+
+          ### Deployment
+          Use the deployment manifest to deploy this version:
+          \`\`\`bash
+          docker-compose -f docker-compose.${{ github.ref_name }}.yml up -d
+          \`\`\`
+          EOF
